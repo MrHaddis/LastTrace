@@ -1,6 +1,7 @@
 use crate::{
     inventory::{self, App, Kind},
     platform,
+    table::{self, Cell, Columns},
 };
 use eframe::egui::{self, Color32, RichText, Sense};
 use std::{
@@ -75,10 +76,15 @@ pub struct LastTrace {
 
 impl LastTrace {
     pub fn new(context: &egui::Context) -> Self {
+        Self::new_with_scan(context, true)
+    }
+
+    fn new_with_scan(context: &egui::Context, start_scan: bool) -> Self {
         let chinese = platform::chinese();
         context.set_visuals(egui::Visuals::light());
         context.style_mut(|style| {
             style.spacing.item_spacing = egui::vec2(10.0, 8.0);
+            style.animation_time = 0.0;
             style.visuals.widgets.active.bg_fill = Color32::from_rgb(215, 231, 251);
             style.visuals.selection.bg_fill = Color32::from_rgb(214, 229, 253);
             style.visuals.panel_fill = Color32::from_rgb(247, 250, 255);
@@ -135,7 +141,9 @@ impl LastTrace {
             residual_selected: HashSet::new(),
             notice: String::new(),
         };
-        lasttrace.refresh(context);
+        if start_scan {
+            lasttrace.refresh(context);
+        }
         lasttrace
     }
 
@@ -316,7 +324,7 @@ impl LastTrace {
                 (match self.filter {
                     Filter::All => true,
                     Filter::Removable => eligible(app),
-                    Filter::Protected => app.kind == Kind::Protected,
+                    Filter::Protected => !eligible(app),
                 }) && (query.is_empty()
                     || [&app.name, &app.bundle_id, &app.version]
                         .iter()
@@ -339,7 +347,14 @@ impl LastTrace {
         apps
     }
 
-    fn sort_header(&mut self, ui: &mut egui::Ui, name: &str, key: Sort, width: f32) {
+    fn sort_header(
+        &mut self,
+        ui: &mut egui::Ui,
+        rect: egui::Rect,
+        name: &str,
+        key: Sort,
+        align: egui::Align,
+    ) {
         let suffix = if self.sort != key {
             ""
         } else if self.descending {
@@ -347,13 +362,16 @@ impl LastTrace {
         } else {
             " ↑"
         };
-        if ui
-            .add_sized(
-                [width, 24.0],
-                egui::Button::new(format!("{name}{suffix}")).frame(false),
-            )
-            .clicked()
-        {
+        let content = egui::Label::new(
+            RichText::new(format!("{name}{suffix}"))
+                .size(12.0)
+                .strong()
+                .color(Color32::from_rgb(48, 66, 95)),
+        )
+        .truncate()
+        .halign(align)
+        .sense(Sense::click());
+        if ui.place(table::region(rect, 7.0, 3.0), content).clicked() {
             if self.sort == key {
                 self.descending = !self.descending;
             } else {
@@ -363,73 +381,295 @@ impl LastTrace {
         }
     }
 
-    fn draw_app(&mut self, ui: &mut egui::Ui, app: &App, name_width: f32, ctx: &egui::Context) {
-        let mut checked = self.selected.contains(&app.path);
-        let active = eligible(app) && !self.working;
-        let tint = if checked {
-            Color32::from_rgb(224, 236, 254)
-        } else {
-            Color32::WHITE
-        };
-        let expanded = self.expanded.as_ref() == Some(&app.path);
-        egui::Frame::new().fill(tint).inner_margin(egui::Margin::symmetric(8, 5)).corner_radius(8).show(ui, |ui| {
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 6.0;
-                let fixed_width = (name_width - 12.0).max(230.0);
-                ui.allocate_ui_with_layout(egui::vec2(fixed_width, 40.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                    if ui.add_enabled(active, egui::Checkbox::without_text(&mut checked)).changed() {
-                        if checked { self.selected.insert(app.path.clone()); }
-                        else { self.selected.remove(&app.path); }
-                    }
-                    let icon = self.icons.entry(app.path.clone()).or_insert_with(|| {
-                        let bytes = platform::icon_png(&app.path)
-                            .or_else(|| app.icon.as_deref().and_then(|p| std::fs::read(p).ok()))?;
-                        let image = image::load_from_memory(&bytes).ok()?.thumbnail(48, 48).to_rgba8();
-                        let color = egui::ColorImage::from_rgba_unmultiplied([image.width() as usize, image.height() as usize], image.as_raw());
-                        Some(ctx.load_texture(app.bundle_id.as_str(), color, Default::default()))
-                    });
-                    if let Some(texture) = icon {
-                        ui.image((texture.id(), egui::vec2(32.0, 32.0)));
-                    } else {
-                        ui.add_sized([32.0, 32.0], egui::Label::new(RichText::new("◆").color(Color32::from_rgb(65, 122, 198))));
-                    }
-                    let remaining = ui.available_width().max(120.0);
-                    ui.allocate_ui_with_layout(egui::vec2(remaining, 39.0), egui::Layout::top_down(egui::Align::Min), |ui| {
-                        ui.spacing_mut().item_spacing.y = 1.0;
-                        if ui.add(egui::Label::new(RichText::new(&app.name).strong().size(14.0)).truncate().sense(Sense::click())).on_hover_text(app.path.display().to_string()).clicked() {
-                            self.toggle_expanded(app);
-                        }
-                        ui.add(egui::Label::new(RichText::new(format!("{} · {}", app.bundle_id, app.version)).weak().size(12.0)).truncate());
-                    });
-                });
-                let kind = match app.kind {
-                    Kind::Desktop => tx!(self, "普通", "App"),
-                    Kind::Store => tx!(self, "商店", "Store"),
-                    Kind::Protected => tx!(self, "系统", "System"),
-                };
-                ui.add_sized([58.0, 28.0], egui::Label::new(kind));
-                let status = if app.kind == Kind::Protected { tx!(self, "受保护", "Protected") }
-                    else if app.running { tx!(self, "正在运行", "Running") }
-                    else { tx!(self, "可卸载", "Removable") };
-                ui.add_sized([94.0, 28.0], egui::Label::new(RichText::new(status).color(if active { Color32::from_rgb(31, 106, 87) } else { Color32::from_rgb(70, 87, 115) })));
-                ui.add_sized([95.0, 28.0], egui::Label::new(size_label(app.size)))
-                    .on_hover_text(tx!(self, "应用包内文件的逻辑大小，不等于可释放空间。", "Logical size within the application bundle, not guaranteed reclaimed space."));
-                let date = self.dates.entry(app.path.clone()).or_insert_with(|| app.created.and_then(platform::date).unwrap_or_else(|| "—".into()));
-                ui.add_sized([101.0, 28.0], egui::Label::new(date.as_str())).on_hover_text(tx!(self, "应用包创建日期，仅作为安装日期参考。", "Bundle creation date; a reference, not a verified installation date."));
-                if ui.button(if expanded { "▴" } else { "▾" }).clicked() {
-                    self.toggle_expanded(app);
+    fn table_header(&mut self, ui: &mut egui::Ui, cols: Columns, apps: &[App]) {
+        let (rect, _) = ui.allocate_exact_size(
+            egui::vec2(cols.width(), table::HEADER_HEIGHT),
+            Sense::hover(),
+        );
+        ui.painter()
+            .rect_filled(rect, 6, Color32::from_rgb(229, 238, 251));
+        let available: Vec<_> = apps.iter().filter(|app| eligible(app)).collect();
+        let mut all =
+            !available.is_empty() && available.iter().all(|a| self.selected.contains(&a.path));
+        let check = egui::Rect::from_center_size(
+            cols.cell(rect, Cell::Check).center(),
+            egui::vec2(18.0, 18.0),
+        );
+        let mut check_ui = ui.new_child(egui::UiBuilder::new().max_rect(check).layout(
+            egui::Layout::centered_and_justified(egui::Direction::LeftToRight),
+        ));
+        if check_ui
+            .add_enabled(
+                !self.working && !self.scanning && !available.is_empty(),
+                egui::Checkbox::without_text(&mut all),
+            )
+            .on_hover_text(tx!(
+                self,
+                "选择当前列表中可移除的应用",
+                "Select eligible apps in this view"
+            ))
+            .changed()
+        {
+            for app in available {
+                if all {
+                    self.selected.insert(app.path.clone());
+                } else {
+                    self.selected.remove(&app.path);
                 }
-            });
+            }
+        }
+        use egui::Align::{Center, Min};
+        self.sort_header(
+            ui,
+            cols.cell(rect, Cell::Name),
+            tx!(self, "名称", "Name"),
+            Sort::Name,
+            Min,
+        );
+        for (col, title) in [
+            (Cell::Kind, tx!(self, "类型", "Type")),
+            (Cell::Status, tx!(self, "状态", "Status")),
+        ] {
+            table::label(
+                ui,
+                cols.cell(rect, col),
+                RichText::new(title)
+                    .size(12.0)
+                    .strong()
+                    .color(Color32::from_rgb(48, 66, 95)),
+                Center,
+            );
+        }
+        self.sort_header(
+            ui,
+            cols.cell(rect, Cell::Size),
+            tx!(self, "估算大小", "Size"),
+            Sort::Size,
+            Center,
+        );
+        self.sort_header(
+            ui,
+            cols.cell(rect, Cell::Date),
+            tx!(self, "参考日期", "Date estimate"),
+            Sort::Date,
+            Center,
+        );
+    }
+
+    fn draw_app(
+        &mut self,
+        ui: &mut egui::Ui,
+        app: &App,
+        cols: Columns,
+        ctx: &egui::Context,
+        index: usize,
+    ) {
+        let (row, response) =
+            ui.allocate_exact_size(egui::vec2(cols.width(), table::ROW_HEIGHT), Sense::hover());
+        let expanded = self.expanded.as_ref() == Some(&app.path);
+        if !expanded && !ui.is_rect_visible(row) {
+            return;
+        }
+        let mut checked = self.selected.contains(&app.path);
+        let active = eligible(app) && !self.working && !self.scanning;
+        let tint = if checked {
+            Color32::from_rgb(216, 232, 253)
+        } else if response.hovered() {
+            Color32::from_rgb(234, 243, 254)
+        } else if index.is_multiple_of(2) {
+            Color32::WHITE
+        } else {
+            Color32::from_rgb(248, 251, 255)
+        };
+        ui.painter().rect_filled(row, 0, tint);
+        ui.painter().hline(
+            row.x_range(),
+            row.bottom(),
+            egui::Stroke::new(1.0, Color32::from_rgb(225, 234, 247)),
+        );
+        let check = egui::Rect::from_center_size(
+            cols.cell(row, Cell::Check).center(),
+            egui::vec2(18.0, 18.0),
+        );
+        let mut check_ui = ui.new_child(egui::UiBuilder::new().max_rect(check).layout(
+            egui::Layout::centered_and_justified(egui::Direction::LeftToRight),
+        ));
+        if check_ui
+            .add_enabled(active, egui::Checkbox::without_text(&mut checked))
+            .changed()
+        {
+            if checked {
+                self.selected.insert(app.path.clone());
+            } else {
+                self.selected.remove(&app.path);
+            }
+        }
+        let n = cols.cell(row, Cell::Name);
+        let icon_rect = egui::Rect::from_center_size(
+            egui::pos2(n.left() + 20.0, n.center().y),
+            egui::vec2(30.0, 30.0),
+        );
+        let icon = self.icons.entry(app.path.clone()).or_insert_with(|| {
+            let bytes = platform::icon_png(&app.path)
+                .or_else(|| app.icon.as_deref().and_then(|p| std::fs::read(p).ok()))?;
+            let image = image::load_from_memory(&bytes)
+                .ok()?
+                .thumbnail(48, 48)
+                .to_rgba8();
+            let color = egui::ColorImage::from_rgba_unmultiplied(
+                [image.width() as usize, image.height() as usize],
+                image.as_raw(),
+            );
+            Some(ctx.load_texture(app.path.to_string_lossy(), color, Default::default()))
         });
+        if let Some(texture) = icon {
+            ui.painter().image(
+                texture.id(),
+                icon_rect,
+                egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1.0, 1.0)),
+                Color32::WHITE,
+            );
+        } else {
+            ui.painter()
+                .rect_filled(icon_rect, 7, Color32::from_rgb(223, 235, 252));
+            ui.painter().rect_stroke(
+                icon_rect.shrink(8.0),
+                2,
+                egui::Stroke::new(1.4, Color32::from_rgb(52, 102, 172)),
+                egui::StrokeKind::Inside,
+            );
+        }
+        let text_x = (n.left() + 40.0).min(n.right());
+        let text_end = (n.right() - 7.0).max(text_x);
+        let name_area = egui::Rect::from_min_max(
+            egui::pos2(text_x, row.top() + 5.0),
+            egui::pos2(text_end, row.top() + 25.0),
+        );
+        let info_area = egui::Rect::from_min_max(
+            egui::pos2(text_x, row.top() + 25.0),
+            egui::pos2(text_end, row.bottom() - 5.0),
+        );
+        let label_clicked = ui
+            .place(
+                name_area,
+                egui::Label::new(
+                    RichText::new(&app.name)
+                        .strong()
+                        .size(14.0)
+                        .color(Color32::from_rgb(25, 40, 65)),
+                )
+                .truncate()
+                .halign(egui::Align::Min)
+                .sense(Sense::click()),
+            )
+            .on_hover_text(&app.name)
+            .clicked();
+        table::label(
+            ui,
+            info_area,
+            RichText::new(format!("{} · {}", app.bundle_id, app.version))
+                .size(11.5)
+                .color(Color32::from_rgb(76, 96, 128)),
+            egui::Align::Min,
+        )
+        .on_hover_text(app.path.display().to_string());
+        let kind = match app.kind {
+            Kind::Desktop => tx!(self, "普通", "App"),
+            Kind::Store => tx!(self, "商店", "Store"),
+            Kind::Protected => tx!(self, "系统", "System"),
+        };
+        let (status, color) = if app.kind == Kind::Protected {
+            (
+                tx!(self, "受保护", "Protected"),
+                Color32::from_rgb(72, 89, 118),
+            )
+        } else if app.running {
+            (
+                tx!(self, "正在运行", "Running"),
+                Color32::from_rgb(34, 86, 157),
+            )
+        } else {
+            (
+                tx!(self, "可移除", "Removable"),
+                Color32::from_rgb(26, 107, 83),
+            )
+        };
+        table::label(
+            ui,
+            cols.cell(row, Cell::Kind),
+            RichText::new(kind).size(12.0),
+            egui::Align::Center,
+        );
+        table::label(
+            ui,
+            cols.cell(row, Cell::Status),
+            RichText::new(status).size(12.0).color(color),
+            egui::Align::Center,
+        );
+        table::label(
+            ui,
+            cols.cell(row, Cell::Size),
+            RichText::new(size_label(app.size)).size(12.0),
+            egui::Align::Center,
+        )
+        .on_hover_text(tx!(
+            self,
+            "应用包内文件的逻辑大小，不等于可释放空间。",
+            "Logical size within the bundle, not guaranteed reclaimed space."
+        ));
+        let date = self.dates.entry(app.path.clone()).or_insert_with(|| {
+            app.created
+                .and_then(platform::date)
+                .unwrap_or_else(|| "—".into())
+        });
+        table::label(
+            ui,
+            cols.cell(row, Cell::Date),
+            RichText::new(date.as_str()).size(12.0),
+            egui::Align::Center,
+        )
+        .on_hover_text(tx!(
+            self,
+            "根据应用包创建时间估算，不是确切安装日期。",
+            "Estimated from bundle creation, not a verified install date."
+        ));
+        let more = egui::Rect::from_center_size(
+            cols.cell(row, Cell::More).center(),
+            egui::vec2(25.0, 25.0),
+        );
+        let arrow = ui.interact(more, ui.id().with("disclosure"), Sense::click());
+        if arrow.hovered() {
+            ui.painter()
+                .rect_filled(more, 6, Color32::from_rgb(214, 230, 252));
+        }
+        let c = more.center();
+        let dy = if expanded { -2.3 } else { 2.3 };
+        ui.painter().add(egui::Shape::line(
+            vec![
+                c + egui::vec2(-4.4, -dy),
+                c + egui::vec2(0.0, dy),
+                c + egui::vec2(4.4, -dy),
+            ],
+            egui::Stroke::new(1.5, Color32::from_rgb(52, 82, 128)),
+        ));
+        let arrow = arrow.on_hover_text(if expanded {
+            tx!(self, "收起详情", "Hide details")
+        } else {
+            tx!(self, "展开详情", "Show details")
+        });
+        if label_clicked || arrow.clicked() {
+            self.toggle_expanded(app);
+        }
+
         if expanded {
-            ui.add_space(4.0);
             egui::Frame::new()
-                .fill(Color32::from_rgb(232, 240, 253))
-                .corner_radius(8)
-                .inner_margin(egui::Margin::same(11))
+                .fill(Color32::from_rgb(233, 241, 254))
+                .corner_radius(7)
+                .inner_margin(egui::Margin::same(10))
                 .show(ui, |ui| {
-                    ui.set_min_width(ui.available_width());
-                    ui.label(app.path.display().to_string());
+                    ui.set_min_width((cols.width() - 20.0).max(0.0));
+                    ui.add(egui::Label::new(app.path.display().to_string()).truncate())
+                        .on_hover_text(app.path.display().to_string());
                     ui.horizontal(|ui| {
                         if ui
                             .button(tx!(self, "在访达中显示", "Show in Finder"))
@@ -442,18 +682,14 @@ impl LastTrace {
                         if ui
                             .add_enabled(
                                 active,
-                                egui::Button::new(tx!(self, "卸载…", "Uninstall…")),
+                                egui::Button::new(tx!(self, "移至废纸篓…", "Move to Trash…")),
                             )
                             .clicked()
                         {
                             self.confirmation = Some(vec![app.clone()]);
                         }
                         if app.running {
-                            ui.label(tx!(
-                                self,
-                                "请先退出应用再卸载。",
-                                "Quit the app before uninstalling."
-                            ));
+                            ui.label(tx!(self, "请先退出应用。", "Quit the app first."));
                         }
                     });
                 });
@@ -474,11 +710,11 @@ impl LastTrace {
             let mut action = 0;
             let response = egui::Modal::new(egui::Id::new("confirm")).show(ctx, |ui| {
                 ui.set_min_width(410.0);
-                ui.heading(tx!(self, "确认卸载", "Review uninstall"));
+                ui.heading(tx!(self, "确认移除应用", "Review app removal"));
                 ui.label(tx!(
                     self,
-                    "只将以下应用移至废纸篓。应用数据会在下一步单独确认。",
-                    "Only these apps will move to Trash; app data is reviewed separately."
+                    "只将以下应用移至废纸篓。若厂商提供专用卸载器，请优先使用。",
+                    "Only these apps will move to Trash. Use the vendor’s uninstaller if available."
                 ));
                 egui::ScrollArea::vertical()
                     .max_height(230.0)
@@ -547,24 +783,52 @@ impl LastTrace {
 }
 
 impl eframe::App for LastTrace {
+    fn clear_color(&self, _: &egui::Visuals) -> [f32; 4] {
+        Color32::from_rgb(241, 246, 253).to_normalized_gamma_f32()
+    }
+
     fn update(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
         self.poll(ctx);
         if ctx.input(|i| i.key_pressed(egui::Key::F5)) {
             self.refresh(ctx);
         }
+        let canvas = Color32::from_rgb(241, 246, 253);
+        let accent = Color32::from_rgb(32, 87, 173);
+        let ink = Color32::from_rgb(27, 51, 85);
         egui::SidePanel::left("navigation")
-            .exact_width(175.0)
+            .exact_width(177.0)
+            .resizable(false)
+            .show_separator_line(false)
+            .frame(
+                egui::Frame::new()
+                    .fill(Color32::from_rgb(18, 65, 128))
+                    .inner_margin(egui::Margin::same(12)),
+            )
             .show(ctx, |ui| {
-                let area = ui.max_rect();
+                let area = ui.max_rect().expand(12.0);
                 let mut gradient = egui::Mesh::default();
-                gradient.colored_vertex(area.left_top(), Color32::from_rgb(13, 43, 93));
-                gradient.colored_vertex(area.right_top(), Color32::from_rgb(20, 65, 131));
-                gradient.colored_vertex(area.right_bottom(), Color32::from_rgb(43, 124, 217));
-                gradient.colored_vertex(area.left_bottom(), Color32::from_rgb(17, 63, 125));
+                gradient.colored_vertex(area.left_top(), Color32::from_rgb(14, 52, 106));
+                gradient.colored_vertex(area.right_top(), Color32::from_rgb(22, 79, 145));
+                gradient.colored_vertex(area.right_bottom(), Color32::from_rgb(28, 110, 193));
+                gradient.colored_vertex(area.left_bottom(), Color32::from_rgb(18, 72, 139));
                 gradient.add_triangle(0, 1, 2);
                 gradient.add_triangle(0, 2, 3);
                 ui.painter().add(egui::Shape::mesh(gradient));
-                ui.add_space(16.0);
+                let drag_area = egui::Rect::from_min_max(
+                    egui::pos2(area.left() + 91.0, area.top()),
+                    egui::pos2(area.right(), area.top() + 35.0),
+                );
+                if ui
+                    .interact(
+                        drag_area,
+                        egui::Id::new("sidebar_window_drag"),
+                        Sense::click_and_drag(),
+                    )
+                    .drag_started()
+                {
+                    ctx.send_viewport_cmd(egui::ViewportCommand::StartDrag);
+                }
+                ui.add_space(24.0);
                 ui.horizontal(|ui| {
                     ui.add_space(6.0);
                     if let Some(icon) = &self.brand {
@@ -573,21 +837,21 @@ impl eframe::App for LastTrace {
                     ui.label(
                         RichText::new("LastTrace")
                             .strong()
-                            .size(20.0)
+                            .size(18.0)
                             .color(Color32::WHITE),
                     );
                 });
                 ui.add_space(24.0);
                 egui::Frame::new()
-                    .fill(Color32::from_rgb(47, 96, 164))
+                    .fill(Color32::from_rgb(44, 107, 185))
                     .corner_radius(8)
                     .inner_margin(9)
                     .show(ui, |ui| {
-                        ui.set_min_width(145.0);
+                        ui.set_min_width((ui.available_width() - 2.0).max(0.0));
                         ui.label(
                             RichText::new(tx!(self, "应用卸载", "Uninstall apps"))
                                 .strong()
-                                .color(Color32::WHITE),
+                                .color(Color32::from_rgb(242, 248, 255)),
                         );
                     });
                 ui.with_layout(egui::Layout::bottom_up(egui::Align::Min), |ui| {
@@ -596,171 +860,182 @@ impl eframe::App for LastTrace {
                         [ui.available_width(), 20.0],
                         egui::Label::new(
                             RichText::new(concat!("v", env!("CARGO_PKG_VERSION")))
-                                .color(Color32::from_rgb(213, 229, 253))
+                                .color(Color32::from_rgb(205, 226, 252))
                                 .size(14.0),
                         )
                         .halign(egui::Align::Center),
                     );
                     ui.add(
                         egui::Label::new(
-                            RichText::new(&self.hostname).strong().color(Color32::WHITE),
+                            RichText::new(&self.hostname)
+                                .size(12.0)
+                                .strong()
+                                .color(Color32::WHITE),
                         )
                         .truncate(),
                     )
                     .on_hover_text(&self.hostname);
                 });
             });
-        egui::CentralPanel::default().show(ctx, |ui| {
-            ui.add_space(5.0);
-            ui.horizontal(|ui| {
-                ui.heading(tx!(self, "应用卸载", "Uninstall apps"));
-                ui.label(format!(
-                    "{} {}",
-                    self.apps.len(),
-                    tx!(self, "个应用", "apps")
-                ));
-                let total = self
-                    .apps
-                    .iter()
-                    .filter_map(|a| a.size)
-                    .fold(0u64, u64::saturating_add);
-                if total != 0 {
-                    ui.label(
-                        RichText::new(size_label(Some(total)))
-                            .color(Color32::from_rgb(28, 86, 167)),
+        egui::CentralPanel::default()
+            .frame(
+                egui::Frame::new()
+                    .fill(canvas)
+                    .inner_margin(egui::Margin::symmetric(15, 7)),
+            )
+            .show(ctx, |ui| {
+                ui.add_space(9.0);
+                ui.horizontal(|ui| {
+                    ui.heading(
+                        RichText::new(tx!(self, "应用卸载", "Uninstall apps"))
+                            .size(23.0)
+                            .strong()
+                            .color(ink),
                     );
-                }
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui
-                        .add_enabled(!self.scanning && !self.working, egui::Button::new("↻"))
-                        .on_hover_text(tx!(self, "刷新", "Refresh"))
-                        .clicked()
-                    {
-                        self.refresh(ctx);
-                    }
-                    let search = ui.add(
-                        egui::TextEdit::singleline(&mut self.query)
-                            .id_salt("search")
-                            .hint_text(tx!(self, "搜索应用", "Find an app"))
-                            .desired_width(175.0),
-                    );
-                    if ctx.input(|i| i.modifiers.command && i.key_pressed(egui::Key::F)) {
-                        search.request_focus();
-                    }
-                });
-            });
-            ui.horizontal(|ui| {
-                for (filter, label) in [
-                    (Filter::All, tx!(self, "全部", "All")),
-                    (Filter::Removable, tx!(self, "可直接卸载", "Removable")),
-                    (Filter::Protected, tx!(self, "不可卸载", "Protected")),
-                ] {
-                    if ui.selectable_label(self.filter == filter, label).clicked() {
-                        self.filter = filter;
-                    }
-                }
-                if self.scanning || self.size_scan {
-                    ui.spinner();
-                }
-            });
-            let apps = self.matching();
-            let name_width = (ui.available_width() - 390.0).max(260.0);
-            ui.horizontal(|ui| {
-                let eligible_apps: Vec<_> = apps.iter().filter(|app| eligible(app)).collect();
-                let mut all = !eligible_apps.is_empty()
-                    && eligible_apps
+                    ui.label(format!(
+                        "{} {}",
+                        self.apps.len(),
+                        tx!(self, "个应用", "apps")
+                    ));
+                    let total = self
+                        .apps
                         .iter()
-                        .all(|a| self.selected.contains(&a.path));
-                if ui
-                    .add_enabled(
-                        !self.working && !eligible_apps.is_empty(),
-                        egui::Checkbox::without_text(&mut all),
-                    )
-                    .changed()
-                {
-                    for app in eligible_apps {
-                        if all {
-                            self.selected.insert(app.path.clone());
-                        } else {
-                            self.selected.remove(&app.path);
-                        }
+                        .filter_map(|a| a.size)
+                        .fold(0u64, u64::saturating_add);
+                    if total != 0 {
+                        ui.label(
+                            RichText::new(size_label(Some(total)))
+                                .color(Color32::from_rgb(28, 86, 167)),
+                        );
                     }
-                }
-                self.sort_header(
-                    ui,
-                    tx!(self, "名称", "Name"),
-                    Sort::Name,
-                    (name_width - 42.0).max(210.0),
-                );
-                ui.add_sized([52.0, 24.0], egui::Label::new(tx!(self, "类型", "Type")));
-                ui.add_sized([93.0, 24.0], egui::Label::new(tx!(self, "状态", "Status")));
-                self.sort_header(ui, tx!(self, "估算大小", "Size"), Sort::Size, 91.0);
-                self.sort_header(ui, tx!(self, "安装日期", "Install date"), Sort::Date, 101.0);
-            });
-            if !self.notice.is_empty() {
-                ui.label(&self.notice);
-            }
-            let table_height = (ui.available_height() - 53.0).max(100.0);
-            egui::ScrollArea::vertical()
-                .max_height(table_height)
-                .auto_shrink([false, false])
-                .show(ui, |ui| {
-                    // Invisible rows reserve exact space without resolving icons.
-                    for app in &apps {
-                        if self.expanded.as_ref() == Some(&app.path)
-                            || ui.is_rect_visible(egui::Rect::from_min_size(
-                                ui.next_widget_position(),
-                                egui::vec2(ui.available_width(), 54.0),
-                            ))
-                        {
-                            ui.push_id(&app.path, |ui| self.draw_app(ui, app, name_width, ctx));
-                        } else {
-                            let _ = ui.allocate_space(egui::vec2(ui.available_width(), 50.0));
-                        }
-                    }
-                    if apps.is_empty() && !self.scanning {
-                        ui.label(tx!(self, "未找到匹配的应用。", "No matching apps."));
-                    }
-                });
-            ui.separator();
-            ui.horizontal(|ui| {
-                ui.label(format!(
-                    "{} {}",
-                    tx!(self, "已选择", "Selected:"),
-                    self.selected.len()
-                ));
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if self.working {
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if ui
-                            .button(tx!(self, "停止后续卸载", "Stop remaining uninstalls"))
+                            .add_enabled(!self.scanning && !self.working, egui::Button::new("↻"))
+                            .on_hover_text(tx!(self, "刷新", "Refresh"))
                             .clicked()
                         {
-                            self.cancel.store(true, AtomicOrdering::Relaxed);
+                            self.refresh(ctx);
                         }
-                        ui.spinner();
-                    } else if ui
-                        .add_enabled(
-                            !self.selected.is_empty(),
-                            egui::Button::new(
-                                RichText::new(tx!(self, "卸载所选应用…", "Uninstall selected…"))
-                                    .strong(),
-                            ),
+                        let search = ui.add(
+                            egui::TextEdit::singleline(&mut self.query)
+                                .id_salt("search")
+                                .hint_text(tx!(self, "搜索应用", "Find an app"))
+                                .desired_width(175.0),
+                        );
+                        if ctx.input(|i| i.modifiers.command && i.key_pressed(egui::Key::F)) {
+                            search.request_focus();
+                        }
+                    });
+                });
+                ui.horizontal(|ui| {
+                    for (filter, label) in [
+                        (Filter::All, tx!(self, "全部", "All")),
+                        (Filter::Removable, tx!(self, "可移除", "Removable")),
+                        (Filter::Protected, tx!(self, "不可移除", "Unavailable")),
+                    ] {
+                        let current = self.filter == filter;
+                        let button = egui::Button::new(
+                            RichText::new(label)
+                                .color(if current { accent } else { ink })
+                                .size(12.5),
                         )
-                        .clicked()
-                    {
-                        let queue: Vec<_> = self
-                            .apps
-                            .iter()
-                            .filter(|app| self.selected.contains(&app.path) && eligible(app))
-                            .cloned()
-                            .collect();
-                        if !queue.is_empty() {
-                            self.confirmation = Some(queue);
+                        .fill(if current {
+                            Color32::from_rgb(213, 230, 253)
+                        } else {
+                            canvas
+                        })
+                        .stroke(egui::Stroke::new(
+                            1.0,
+                            if current {
+                                Color32::from_rgb(167, 200, 246)
+                            } else {
+                                Color32::from_rgb(220, 230, 242)
+                            },
+                        ))
+                        .corner_radius(7)
+                        .min_size(egui::vec2(66.0, 26.0));
+                        if ui.add(button).clicked() {
+                            if self.filter != filter {
+                                self.filter = filter;
+                                self.expanded = None;
+                            }
                         }
                     }
+                    if self.scanning || self.size_scan {
+                        ui.spinner();
+                    }
+                });
+                let apps = self.matching();
+                let width = (ui.available_width() - table::RIGHT_INSET).max(0.0);
+                let columns = Columns::new(ui.next_widget_position().x, width);
+                self.table_header(ui, columns, &apps);
+                if !self.notice.is_empty() {
+                    ui.label(&self.notice);
+                }
+                let table_height = (ui.available_height() - 54.0).max(72.0);
+                egui::ScrollArea::vertical()
+                    .max_height(table_height)
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| {
+                        ui.spacing_mut().item_spacing.y = 0.0;
+                        for (index, app) in apps.iter().enumerate() {
+                            ui.push_id(&app.path, |ui| self.draw_app(ui, app, columns, ctx, index));
+                        }
+                        if apps.is_empty() && !self.scanning {
+                            ui.label(tx!(self, "未找到匹配的应用。", "No matching apps."));
+                        }
+                    });
+                ui.separator();
+                ui.horizontal(|ui| {
+                    let hidden = self.selected.len().saturating_sub(
+                        apps.iter()
+                            .filter(|app| self.selected.contains(&app.path))
+                            .count(),
+                    );
+                    ui.label(format!(
+                        "{} {}",
+                        tx!(self, "已选择", "Selected:"),
+                        self.selected.len()
+                    ));
+                    if hidden != 0 {
+                        ui.label(format!(
+                            "{} {}",
+                            tx!(self, "其中不在当前列表：", "Outside this view:"),
+                            hidden
+                        ));
+                    }
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if self.working {
+                            if ui
+                                .button(tx!(self, "停止后续卸载", "Stop remaining uninstalls"))
+                                .clicked()
+                            {
+                                self.cancel.store(true, AtomicOrdering::Relaxed);
+                            }
+                            ui.spinner();
+                        } else if ui
+                            .add_enabled(
+                                !self.selected.is_empty() && !self.scanning,
+                                egui::Button::new(
+                                    RichText::new(tx!(self, "移除所选应用…", "Remove selected…"))
+                                        .strong(),
+                                ),
+                            )
+                            .clicked()
+                        {
+                            let queue: Vec<_> = self
+                                .apps
+                                .iter()
+                                .filter(|app| self.selected.contains(&app.path) && eligible(app))
+                                .cloned()
+                                .collect();
+                            if !queue.is_empty() {
+                                self.confirmation = Some(queue);
+                            }
+                        }
+                    });
                 });
             });
-        });
         self.dialogs(ctx);
     }
 }
@@ -793,5 +1068,78 @@ fn size_label(bytes: Option<u64>) -> String {
         n if n >= 1024 * 1024 => format!("{:.1} MiB", n as f64 / (1024.0 * 1024.0)),
         n if n >= 1024 => format!("{:.1} KiB", n as f64 / 1024.0),
         n => format!("{n} B"),
+    }
+}
+
+#[cfg(test)]
+mod ui_tests {
+    use super::*;
+    use egui::{Event, Modifiers, PointerButton, Pos2, RawInput, Rect, Vec2};
+
+    fn pointer(at: Pos2, pressed: bool) -> Vec<Event> {
+        vec![
+            Event::PointerMoved(at),
+            Event::PointerButton {
+                pos: at,
+                button: PointerButton::Primary,
+                pressed,
+                modifiers: Modifiers::NONE,
+            },
+        ]
+    }
+
+    #[test]
+    fn registered_row_checkbox_and_vector_disclosure_are_independent() {
+        let context = egui::Context::default();
+        let mut app = LastTrace::new_with_scan(&context, false);
+        let item = App {
+            path: PathBuf::from("/Applications/LastTrace Safe UI Fixture.app"),
+            bundle_id: "org.example.lasttrace-ui-fixture".into(),
+            name: "An unusually long fixture name that must not shift the next column".into(),
+            version: "1.0.0".into(),
+            kind: Kind::Desktop,
+            running: false,
+            size: Some(1024),
+            created: None,
+            icon: None,
+        };
+        app.icons.insert(item.path.clone(), None);
+        let step = |app: &mut LastTrace, events: Vec<Event>| {
+            let mut targets = (Pos2::ZERO, Pos2::ZERO);
+            let input = RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(970.0, 650.0))),
+                events,
+                ..Default::default()
+            };
+            let _ = context.run(input, |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    let cols = Columns::new(ui.next_widget_position().x, 755.0);
+                    app.table_header(ui, cols, std::slice::from_ref(&item));
+                    let row = Rect::from_min_size(
+                        ui.next_widget_position(),
+                        Vec2::new(cols.width(), table::ROW_HEIGHT),
+                    );
+                    targets = (
+                        cols.cell(row, Cell::Check).center(),
+                        cols.cell(row, Cell::More).center(),
+                    );
+                    ui.push_id(&item.path, |ui| app.draw_app(ui, &item, cols, ctx, 0));
+                });
+            });
+            targets
+        };
+        let (check, more) = step(&mut app, vec![]);
+        step(&mut app, vec![Event::PointerMoved(check)]);
+        step(&mut app, pointer(check, true));
+        step(&mut app, pointer(check, false));
+        assert!(app.selected.contains(&item.path));
+        assert!(app.expanded.is_none());
+        step(&mut app, vec![Event::PointerMoved(more)]);
+        step(&mut app, pointer(more, true));
+        step(&mut app, pointer(more, false));
+        assert_eq!(app.expanded.as_ref(), Some(&item.path));
+        assert!(app.selected.contains(&item.path));
+        assert!(app.confirmation.is_none());
+        assert!(!app.working);
     }
 }
