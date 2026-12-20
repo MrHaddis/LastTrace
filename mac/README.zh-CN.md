@@ -2,7 +2,13 @@
 
 [English](README.md) · [项目主页](../README.zh-CN.md) · [MIT 开源协议](../LICENSE)
 
-仅支持 Apple 芯片（ARM64）。解压后打开 `LastTrace.app`。界面支持简体中文和英文，自动跟随系统语言。应用未经 Apple 公证，首次打开时可能被 macOS 拦截。
+## 支持的芯片
+
+仅支持 **Apple 芯片（ARM64）**，例如 Apple M1、M2、M3、M4 及后续 Apple 芯片。**不支持 Intel Mac。** 在 ** → 关于本机** 查看：Apple 芯片的机型会显示「芯片」及名称；Intel 机型会显示 Intel「处理器」。
+
+## 打开应用
+
+解压后打开 `LastTrace.app`。界面支持简体中文和英文，自动跟随系统语言。应用未经 Apple 公证，首次打开时可能被 macOS 拦截。
 
 ## 卸载流程
 

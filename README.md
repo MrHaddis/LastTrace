@@ -14,7 +14,9 @@
 | Platform | App | Guide |
 | --- | --- | --- |
 | Windows | `LastTrace.exe` | [Windows](win/README.md) |
-| macOS (Apple silicon only) | `LastTrace.app` | [macOS](mac/README.md) |
+| macOS (Apple silicon / ARM64) | `LastTrace.app` | [macOS](mac/README.md) |
+
+The Mac version requires an Apple chip (for example, M1, M2, M3, or M4). It does not run on Intel Macs.
 
 The interface supports **Simplified Chinese and English**. It follows the system language and uses English when that language is not supported.
 

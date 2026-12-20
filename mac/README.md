@@ -2,7 +2,13 @@
 
 [简体中文](README.zh-CN.md) · [Project home](../README.md) · [MIT License](../LICENSE)
 
-Apple silicon (ARM64) only. Extract the archive and open `LastTrace.app`. The interface supports Simplified Chinese and English and follows the system language. The app is not notarized; macOS may block it on first launch.
+## Supported chips
+
+LastTrace for macOS runs on **Apple silicon (ARM64) only**, such as Apple M1, M2, M3, M4, and later Apple chips. **Intel Macs are not supported.** To check, open **Apple menu → About This Mac**. An Apple chip appears under **Chip**; an Intel model lists an Intel **Processor**.
+
+## Open the app
+
+Extract the archive and open `LastTrace.app`. The interface supports Simplified Chinese and English and follows the system language. The app is not notarized; macOS may block it on first launch.
 
 ## Uninstall
 

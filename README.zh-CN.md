@@ -14,7 +14,9 @@
 | 平台 | 应用 | 说明 |
 | --- | --- | --- |
 | Windows | `LastTrace.exe` | [Windows](win/README.zh-CN.md) |
-| macOS（仅 Apple 芯片） | `LastTrace.app` | [macOS](mac/README.zh-CN.md) |
+| macOS（Apple 芯片 / ARM64） | `LastTrace.app` | [macOS](mac/README.zh-CN.md) |
+
+Mac 版支持 M1、M2、M3、M4 等 Apple 芯片，不支持 Intel Mac。
 
 界面支持**简体中文和英文**，自动跟随系统语言。其他语言环境默认使用英文。
 
