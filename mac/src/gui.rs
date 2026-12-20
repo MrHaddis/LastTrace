@@ -1,4 +1,5 @@
 use crate::{
+    action_style::action_button,
     button_light,
     inventory::{self, App, Kind},
     platform,
@@ -571,9 +572,13 @@ impl LastTrace {
         table::label(
             ui,
             info_area,
-            RichText::new(format!("{} · {}", app.bundle_id, app.version))
-                .size(11.5)
-                .color(Color32::from_rgb(76, 96, 128)),
+            RichText::new(match (app.version.trim(), self.chinese) {
+                ("" | "—", _) => app.bundle_id.clone(),
+                (version, true) => format!("{} · 版本 {}", app.bundle_id, version),
+                (version, false) => format!("{} · v{}", app.bundle_id, version),
+            })
+            .size(11.5)
+            .color(Color32::from_rgb(76, 96, 128)),
             egui::Align::Min,
         )
         .on_hover_text(app.path.display().to_string());
@@ -667,36 +672,63 @@ impl LastTrace {
         }
 
         if expanded {
+            ui.add_space(8.);
             egui::Frame::new()
-                .fill(Color32::from_rgb(233, 241, 254))
-                .corner_radius(7)
-                .inner_margin(egui::Margin::same(10))
+                .fill(Color32::from_rgb(241, 247, 255))
+                .corner_radius(10)
+                .inner_margin(egui::Margin::symmetric(14, 8))
                 .show(ui, |ui| {
-                    ui.set_min_width((cols.width() - 20.0).max(0.0));
-                    ui.add(egui::Label::new(app.path.display().to_string()).truncate())
-                        .on_hover_text(app.path.display().to_string());
-                    ui.horizontal(|ui| {
-                        if ui
-                            .button(tx!(self, "在访达中显示", "Show in Finder"))
+                    ui.spacing_mut().item_spacing.y = 5.;
+                    ui.set_min_width((cols.width() - 28.0).max(0.0));
+                    let date = self.dates.get(&app.path).map(String::as_str).unwrap_or("—");
+                    ui.label(
+                        RichText::new(format!("{}{}", tx!(self, "安装：", "Installed: "), date))
+                            .small()
+                            .color(Color32::from_rgb(70, 88, 119)),
+                    )
+                    .on_hover_text(tx!(
+                        self,
+                        "根据应用包创建时间估算，不是确切安装日期。",
+                        "Estimated from bundle creation, not a verified install date."
+                    ));
+                    let path = app.path.display().to_string();
+                    ui.add(
+                        egui::Label::new(
+                            RichText::new(&path)
+                                .small()
+                                .color(Color32::from_rgb(70, 88, 119)),
+                        )
+                        .truncate(),
+                    )
+                    .on_hover_text(&path);
+                    ui.add_space(8.);
+                    ui.horizontal_wrapped(|ui| {
+                        if action_button(ui, tx!(self, "卸载…", "Uninstall…"), active, true)
+                            .clicked()
+                        {
+                            self.confirmation = Some(vec![app.clone()]);
+                        }
+                        if action_button(ui, tx!(self, "复制路径", "Copy path"), true, false)
+                            .clicked()
+                        {
+                            ctx.copy_text(path.clone());
+                        }
+                        if action_button(ui, tx!(self, "打开目录", "Open folder"), true, false)
+                            .on_hover_text(tx!(
+                                self,
+                                "在访达中显示此应用",
+                                "Show this app in Finder"
+                            ))
                             .clicked()
                         {
                             if let Err(error) = platform::reveal(&app.path) {
                                 self.notice = error;
                             }
                         }
-                        if button_light::button(
-                            ui,
-                            active,
-                            egui::Button::new(tx!(self, "移至废纸篓…", "Move to Trash…")),
-                        )
-                        .clicked()
-                        {
-                            self.confirmation = Some(vec![app.clone()]);
-                        }
-                        if app.running {
-                            ui.label(tx!(self, "请先退出应用。", "Quit the app first."));
-                        }
                     });
+                    if app.running {
+                        ui.label(tx!(self, "请先退出应用。", "Quit the app first."));
+                    }
                 });
             ui.add_space(4.0);
         }
@@ -730,17 +762,10 @@ impl LastTrace {
                         }
                     });
                 ui.horizontal(|ui| {
-                    if button_light::button(
-                        ui,
-                        true,
-                        egui::Button::new(tx!(self, "取消", "Cancel")),
-                    )
-                    .clicked()
-                    {
+                    if action_button(ui, tx!(self, "取消", "Cancel"), true, false).clicked() {
                         action = 1;
                     }
-                    if ui
-                        .button(tx!(self, "移至废纸篓", "Move to Trash"))
+                    if action_button(ui, tx!(self, "移至废纸篓", "Move to Trash"), true, true)
                         .clicked()
                     {
                         action = 2;
@@ -773,8 +798,8 @@ impl LastTrace {
                     });
                 }
                 ui.horizontal(|ui| {
-                    if ui.button(tx!(self, "保留残留并关闭", "Keep leftovers and close")).clicked() { action = 1; }
-                    if ui.add_enabled(!self.residual_selected.is_empty(), egui::Button::new(tx!(self, "移走选中的残留", "Trash selected leftovers"))).clicked() { action = 2; }
+                    if action_button(ui, tx!(self, "保留残留并关闭", "Keep leftovers and close"), true, false).clicked() { action = 1; }
+                    if action_button(ui, tx!(self, "移走选中的残留", "Trash selected leftovers"), !self.residual_selected.is_empty(), true).clicked() { action = 2; }
                 });
             });
             if action == 2 {
@@ -866,26 +891,69 @@ impl eframe::App for LastTrace {
                         );
                     });
                 ui.with_layout(egui::Layout::bottom_up(egui::Align::Min), |ui| {
-                    ui.add_space(13.0);
+                    ui.add_space(16.);
+                    egui::Frame::new()
+                        .fill(Color32::from_white_alpha(21))
+                        .stroke(egui::Stroke::new(1.0, Color32::from_white_alpha(46)))
+                        .corner_radius(10)
+                        .inner_margin(egui::Margin::same(10))
+                        .show(ui, |ui| {
+                            ui.set_min_width(ui.available_width());
+                            ui.horizontal(|ui| {
+                                let (icon, _) =
+                                    ui.allocate_exact_size(egui::Vec2::splat(22.), Sense::hover());
+                                let screen = egui::Rect::from_center_size(
+                                    icon.center() - egui::vec2(0., 1.),
+                                    egui::vec2(16., 11.),
+                                );
+                                let stroke =
+                                    egui::Stroke::new(1.3, Color32::from_rgb(228, 241, 255));
+                                ui.painter().rect_stroke(
+                                    screen,
+                                    2,
+                                    stroke,
+                                    egui::StrokeKind::Inside,
+                                );
+                                ui.painter().line_segment(
+                                    [
+                                        screen.center_bottom(),
+                                        screen.center_bottom() + egui::vec2(0., 3.),
+                                    ],
+                                    stroke,
+                                );
+                                ui.painter().hline(
+                                    (screen.center().x - 4.)..=(screen.center().x + 4.),
+                                    screen.bottom() + 3.,
+                                    stroke,
+                                );
+                                ui.vertical(|ui| {
+                                    ui.add(
+                                        egui::Label::new(
+                                            RichText::new(&self.hostname)
+                                                .strong()
+                                                .size(13.)
+                                                .color(Color32::WHITE),
+                                        )
+                                        .truncate(),
+                                    )
+                                    .on_hover_text(&self.hostname);
+                                    ui.label(
+                                        RichText::new(tx!(self, "本机", "Local Mac"))
+                                            .small()
+                                            .color(Color32::from_rgb(193, 217, 246)),
+                                    );
+                                });
+                            });
+                        });
                     ui.add_sized(
-                        [ui.available_width(), 20.0],
+                        [ui.available_width(), 20.],
                         egui::Label::new(
                             RichText::new(concat!("v", env!("CARGO_PKG_VERSION")))
-                                .color(Color32::from_rgb(205, 226, 252))
-                                .size(14.0),
+                                .size(14.)
+                                .color(Color32::from_rgb(193, 217, 246)),
                         )
                         .halign(egui::Align::Center),
                     );
-                    ui.add(
-                        egui::Label::new(
-                            RichText::new(&self.hostname)
-                                .size(12.0)
-                                .strong()
-                                .color(Color32::WHITE),
-                        )
-                        .truncate(),
-                    )
-                    .on_hover_text(&self.hostname);
                 });
             });
         egui::CentralPanel::default()
@@ -1020,20 +1088,22 @@ impl eframe::App for LastTrace {
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if self.working {
-                            if ui
-                                .button(tx!(self, "停止后续卸载", "Stop remaining uninstalls"))
-                                .clicked()
+                            if action_button(
+                                ui,
+                                tx!(self, "停止后续卸载", "Stop remaining uninstalls"),
+                                true,
+                                false,
+                            )
+                            .clicked()
                             {
                                 self.cancel.store(true, AtomicOrdering::Relaxed);
                             }
                             ui.spinner();
-                        } else if button_light::button(
+                        } else if action_button(
                             ui,
+                            tx!(self, "卸载所选应用", "Uninstall selected"),
                             !self.selected.is_empty() && !self.scanning,
-                            egui::Button::new(
-                                RichText::new(tx!(self, "移除所选应用…", "Remove selected…"))
-                                    .strong(),
-                            ),
+                            true,
                         )
                         .clicked()
                         {
