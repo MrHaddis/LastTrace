@@ -3,6 +3,10 @@
 <p align="center">我们致力于打造最简洁、最好用的免费开源卸载软件。</p>
 <p align="center"><a href="README.md">English</a> · <a href="LICENSE">MIT 开源协议</a></p>
 
+## 界面截图
+
+![LastTrace 英文界面：应用列表、搜索和筛选](win/docs/lasttrace-en.webp)
+
 ## 功能
 
 - **查找已安装应用。** 搜索应用，可按名称、估算大小或安装日期排序。

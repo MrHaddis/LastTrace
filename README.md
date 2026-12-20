@@ -3,6 +3,10 @@
 <p align="center">Our goal is to make the simplest, easiest-to-use free and open-source uninstaller.</p>
 <p align="center"><a href="README.zh-CN.md">简体中文</a> · <a href="LICENSE">MIT License</a></p>
 
+## Screenshot
+
+![LastTrace on Windows in English, showing the installed-app list, search and filters](win/docs/lasttrace-en.webp)
+
 ## Features
 
 - **Find installed apps.** Search and sort by name, estimated size, or install date.
