@@ -1,6 +1,6 @@
 <p align="center"><img src="win/assets/lasttrace.svg" width="72" height="72" alt="LastTrace"></p>
 <h1 align="center">LastTrace</h1>
-<p align="center">Windows 应用卸载工具，卸载后可检查残留。</p>
+<p align="center">我们致力于打造最简洁、最好用的免费开源卸载软件。</p>
 <p align="center"><a href="README.md">English</a> · <a href="LICENSE">MIT 开源协议</a></p>
 
 ## 功能

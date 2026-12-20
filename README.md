@@ -1,6 +1,6 @@
 <p align="center"><img src="win/assets/lasttrace.svg" width="72" height="72" alt="LastTrace"></p>
 <h1 align="center">LastTrace</h1>
-<p align="center">A Windows app uninstaller with leftover review.</p>
+<p align="center">Our goal is to make the simplest, easiest-to-use free and open-source uninstaller.</p>
 <p align="center"><a href="README.zh-CN.md">简体中文</a> · <a href="LICENSE">MIT License</a></p>
 
 ## Features
