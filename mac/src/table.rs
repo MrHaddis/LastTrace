@@ -51,8 +51,28 @@ impl Columns {
 }
 
 // Put text inside its column without letting text change the width of any cell.
+pub fn place_label(
+    ui: &mut egui::Ui,
+    rect: Rect,
+    widget: egui::Label,
+    align: Align,
+) -> egui::Response {
+    let widget = widget.truncate().halign(align);
+    if align != Align::Min {
+        return ui.place(rect, widget);
+    }
+    let clip = ui.clip_rect().intersect(rect);
+    let mut child = ui.new_child(
+        egui::UiBuilder::new()
+            .max_rect(rect)
+            .layout(egui::Layout::left_to_right(Align::Center)),
+    );
+    child.set_clip_rect(clip);
+    child.add(widget)
+}
+
 pub fn label(ui: &mut egui::Ui, rect: Rect, text: egui::RichText, align: Align) -> egui::Response {
-    ui.place(rect, egui::Label::new(text).truncate().halign(align))
+    place_label(ui, rect, egui::Label::new(text), align)
 }
 
 pub fn region(rect: Rect, x: f32, y: f32) -> Rect {
@@ -65,6 +85,20 @@ pub fn region(rect: Rect, x: f32, y: f32) -> Rect {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn name_widget_begins_at_left_edge_of_its_cell() {
+        let ctx = egui::Context::default();
+        let _ = ctx.run(egui::RawInput::default(), |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                let r = Rect::from_min_size(ui.next_widget_position(), Vec2::new(400.0, 24.0));
+                for name in ["Short", "A different length of application name"] {
+                    let response = label(ui, r, egui::RichText::new(name), Align::Min);
+                    assert!((response.rect.left() - r.left()).abs() < 1.0);
+                }
+            });
+        });
+    }
 
     #[test]
     fn every_header_aligns_with_every_row_at_supported_widths() {

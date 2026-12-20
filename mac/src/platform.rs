@@ -81,6 +81,15 @@ pub fn computer_name() -> Option<String> {
         .or_else(|| command_text("/bin/hostname", &[]))
 }
 
+pub fn allows_motion() -> bool {
+    static ALLOW: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ALLOW.get_or_init(|| {
+        let _pool = Pool::new();
+        let workspace = msg!(Object, class(c"NSWorkspace"), "sharedWorkspace");
+        !workspace.is_null() && msg!(i8, workspace, "accessibilityDisplayShouldReduceMotion") == 0
+    })
+}
+
 pub fn chinese() -> bool {
     let _pool = Pool::new();
     let languages = msg!(Object, class(c"NSLocale"), "preferredLanguages");

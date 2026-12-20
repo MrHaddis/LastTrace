@@ -7,6 +7,8 @@ mod table;
 compile_error!("LastTrace for macOS requires Apple silicon (ARM64).");
 
 #[cfg(target_os = "macos")]
+mod button_light;
+#[cfg(target_os = "macos")]
 mod gui;
 #[cfg(target_os = "macos")]
 mod platform;

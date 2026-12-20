@@ -1,4 +1,5 @@
 use crate::{
+    button_light,
     inventory::{self, App, Kind},
     platform,
     table::{self, Cell, Columns},
@@ -84,7 +85,7 @@ impl LastTrace {
         context.set_visuals(egui::Visuals::light());
         context.style_mut(|style| {
             style.spacing.item_spacing = egui::vec2(10.0, 8.0);
-            style.animation_time = 0.0;
+            style.animation_time = 0.14;
             style.visuals.widgets.active.bg_fill = Color32::from_rgb(215, 231, 251);
             style.visuals.selection.bg_fill = Color32::from_rgb(214, 229, 253);
             style.visuals.panel_fill = Color32::from_rgb(247, 250, 255);
@@ -371,7 +372,11 @@ impl LastTrace {
         .truncate()
         .halign(align)
         .sense(Sense::click());
-        if ui.place(table::region(rect, 7.0, 3.0), content).clicked() {
+        let mut label_rect = table::region(rect, 7.0, 3.0);
+        if align == egui::Align::Min {
+            label_rect.min.x = (rect.left() + 40.0).min(label_rect.right());
+        }
+        if table::place_label(ui, label_rect, content, align).clicked() {
             if self.sort == key {
                 self.descending = !self.descending;
             } else {
@@ -549,21 +554,20 @@ impl LastTrace {
             egui::pos2(text_x, row.top() + 25.0),
             egui::pos2(text_end, row.bottom() - 5.0),
         );
-        let label_clicked = ui
-            .place(
-                name_area,
-                egui::Label::new(
-                    RichText::new(&app.name)
-                        .strong()
-                        .size(14.0)
-                        .color(Color32::from_rgb(25, 40, 65)),
-                )
-                .truncate()
-                .halign(egui::Align::Min)
-                .sense(Sense::click()),
+        let label_clicked = table::place_label(
+            ui,
+            name_area,
+            egui::Label::new(
+                RichText::new(&app.name)
+                    .strong()
+                    .size(14.0)
+                    .color(Color32::from_rgb(25, 40, 65)),
             )
-            .on_hover_text(&app.name)
-            .clicked();
+            .sense(Sense::click()),
+            egui::Align::Min,
+        )
+        .on_hover_text(&app.name)
+        .clicked();
         table::label(
             ui,
             info_area,
@@ -652,6 +656,7 @@ impl LastTrace {
             ],
             egui::Stroke::new(1.5, Color32::from_rgb(52, 82, 128)),
         ));
+        button_light::decorate(ui, &arrow);
         let arrow = arrow.on_hover_text(if expanded {
             tx!(self, "收起详情", "Hide details")
         } else {
@@ -679,12 +684,12 @@ impl LastTrace {
                                 self.notice = error;
                             }
                         }
-                        if ui
-                            .add_enabled(
-                                active,
-                                egui::Button::new(tx!(self, "移至废纸篓…", "Move to Trash…")),
-                            )
-                            .clicked()
+                        if button_light::button(
+                            ui,
+                            active,
+                            egui::Button::new(tx!(self, "移至废纸篓…", "Move to Trash…")),
+                        )
+                        .clicked()
                         {
                             self.confirmation = Some(vec![app.clone()]);
                         }
@@ -725,7 +730,13 @@ impl LastTrace {
                         }
                     });
                 ui.horizontal(|ui| {
-                    if ui.button(tx!(self, "取消", "Cancel")).clicked() {
+                    if button_light::button(
+                        ui,
+                        true,
+                        egui::Button::new(tx!(self, "取消", "Cancel")),
+                    )
+                    .clicked()
+                    {
                         action = 1;
                     }
                     if ui
@@ -909,10 +920,13 @@ impl eframe::App for LastTrace {
                         );
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui
-                            .add_enabled(!self.scanning && !self.working, egui::Button::new("↻"))
-                            .on_hover_text(tx!(self, "刷新", "Refresh"))
-                            .clicked()
+                        if button_light::button(
+                            ui,
+                            !self.scanning && !self.working,
+                            egui::Button::new("↻"),
+                        )
+                        .on_hover_text(tx!(self, "刷新", "Refresh"))
+                        .clicked()
                         {
                             self.refresh(ctx);
                         }
@@ -954,7 +968,7 @@ impl eframe::App for LastTrace {
                         ))
                         .corner_radius(7)
                         .min_size(egui::vec2(66.0, 26.0));
-                        if ui.add(button).clicked() {
+                        if button_light::button(ui, true, button).clicked() {
                             if self.filter != filter {
                                 self.filter = filter;
                                 self.expanded = None;
@@ -1013,15 +1027,15 @@ impl eframe::App for LastTrace {
                                 self.cancel.store(true, AtomicOrdering::Relaxed);
                             }
                             ui.spinner();
-                        } else if ui
-                            .add_enabled(
-                                !self.selected.is_empty() && !self.scanning,
-                                egui::Button::new(
-                                    RichText::new(tx!(self, "移除所选应用…", "Remove selected…"))
-                                        .strong(),
-                                ),
-                            )
-                            .clicked()
+                        } else if button_light::button(
+                            ui,
+                            !self.selected.is_empty() && !self.scanning,
+                            egui::Button::new(
+                                RichText::new(tx!(self, "移除所选应用…", "Remove selected…"))
+                                    .strong(),
+                            ),
+                        )
+                        .clicked()
                         {
                             let queue: Vec<_> = self
                                 .apps
