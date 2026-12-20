@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <defs>
+    <linearGradient id="base" x2="100%" y2="100%" gradientUnits="objectBoundingBox" x1="0" y1="0">
+      <stop stop-color="#2548AA"/><stop offset="1" stop-color="#121E52"/>
+    </linearGradient>
+    <linearGradient id="tile" x2="100%" y2="100%" gradientUnits="objectBoundingBox" x1="0" y1="0">
+      <stop stop-color="#F3F9FF"/><stop offset="1" stop-color="#C2D3FF"/>
+    </linearGradient>
+  </defs>
+  <rect x="8" y="8" width="240" height="240" rx="58" fill="url(#base)"/>
+  <rect x="9.5" y="9.5" width="237" height="237" rx="56.5" fill="none" stroke="#ABC3FF" stroke-opacity=".36" stroke-width="3"/>
+  <rect x="54" y="83" width="118" height="115" rx="24" fill="#5275E0"/>
+  <path fill="url(#tile)" d="M96 54h78a23 23 0 0 1 23 23v49l-47 48H96a23 23 0 0 1-23-23V77a23 23 0 0 1 23-23Z"/>
+  <path fill="#829DEA" d="M150 174v-27a21 21 0 0 1 21-21h26Z"/>
+  <path d="M103 89h31m-31 23h51" fill="none" stroke="#2C4B9A" stroke-width="8" stroke-linecap="round"/>
+  <path fill="#8BF5D8" d="M196 152l10 18 18 10-18 10-10 18-10-18-18-10 18-10Z"/>
+</svg>
