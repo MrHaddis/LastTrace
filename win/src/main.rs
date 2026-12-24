@@ -106,6 +106,14 @@ fn apply_style(ctx: &egui::Context) {
     style.visuals.widgets.inactive.bg_fill = BG;
     style.visuals.widgets.inactive.weak_bg_fill = BG;
     style.visuals.widgets.hovered.bg_stroke = Stroke::new(1.0_f32, BLUE);
+    style.visuals.widgets.hovered.bg_fill = BLUE_BG;
+    style.visuals.widgets.hovered.weak_bg_fill = BLUE_BG;
+    style.visuals.widgets.active.bg_fill = BLUE_BG;
+    style.visuals.widgets.active.weak_bg_fill = BLUE_BG;
+    style.visuals.widgets.active.bg_stroke = Stroke::new(1.5_f32, BLUE);
+    style.visuals.widgets.inactive.fg_stroke.color = INK;
+    style.visuals.widgets.hovered.fg_stroke.color = BLUE;
+    style.visuals.widgets.active.fg_stroke.color = BLUE;
     for (text_style, size) in [
         (egui::TextStyle::Body, 14.),
         (egui::TextStyle::Button, 14.),
@@ -728,7 +736,7 @@ impl LastTrace {
                         }
                     });
                 ui.add_space(8.);
-                action_button(ui, tr!("完成", "Done"), true, false).clicked()
+                action_button(ui, tr!("完成", "Done"), true, true).clicked()
             });
             if modal.inner || modal.should_close() {
                 self.cleanup_outcome = None;
@@ -861,7 +869,7 @@ impl LastTrace {
                     );
                     if selected_count > 0
                         && self.rx.is_none()
-                        && ui.small_button(tr!("清除", "Clear")).clicked()
+                        && compact_action(ui, tr!("清除", "Clear"), true).clicked()
                     {
                         self.checked.clear();
                     }
@@ -879,11 +887,11 @@ impl LastTrace {
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         if self.rx.is_some() {
                             if let Some(run) = &self.queue_run {
-                                if ui
-                                    .add_enabled(
-                                        !run.cancel.load(Ordering::Acquire),
-                                        egui::Button::new(tr!("停止后续", "Stop after this")),
-                                    )
+                                if compact_action(
+                                    ui,
+                                    tr!("停止后续", "Stop after this"),
+                                    !run.cancel.load(Ordering::Acquire),
+                                )
                                     .clicked()
                                 {
                                     run.cancel.store(true, Ordering::Release);
@@ -1007,23 +1015,9 @@ impl LastTrace {
                                             .count();
                                         let label = f.label();
                                         let active = self.filter == f;
-                                        let tab = ui.add(
-                                            egui::Button::new(
-                                                RichText::new(format!("{label} {count}"))
-                                                    .size(12.)
-                                                    .color(if active { BLUE } else { MUTED }),
-                                            )
-                                            .fill(if active { BLUE_BG } else { WHITE })
-                                            .stroke(Stroke::new(
-                                                1.,
-                                                if active {
-                                                    Color32::from_rgb(166, 199, 239)
-                                                } else {
-                                                    LINE
-                                                },
-                                            ))
-                                            .corner_radius(8)
-                                            .min_size(Vec2::new(0., 29.)),
+                                        let tab = styled_button(
+                                            ui, &format!("{label} {count}"), true,
+                                            ButtonRole::Filter { selected: active },
                                         );
                                         if tab.clicked() {
                                             self.filter = f;
@@ -1053,10 +1047,10 @@ impl LastTrace {
                                         .size(12.)
                                         .color(if report.failure.is_some() { RED } else { BLUE }),
                                 );
-                                if ui.small_button(tr!("逐项结果", "View results")).clicked() {
+                                if compact_action(ui, tr!("逐项结果", "View results"), true).clicked() {
                                     self.batch_report_open = true;
                                 }
-                                dismiss = ui.small_button(tr!("关闭", "Close")).clicked();
+                                dismiss = compact_action(ui, tr!("关闭", "Close"), true).clicked();
                             });
                         }
                         if dismiss {
@@ -1268,23 +1262,19 @@ impl LastTrace {
                                                                         m.system || m.running
                                                                     })
                                                             {
-                                                                ui.menu_button(
-                                                                    tr!("更多", "More"),
-                                                                    |ui| {
-                                                                        if ui
-                                                                            .button(tr!(
-                                                                                "强制移除…",
-                                                                                "Force removal…"
-                                                                            ))
-                                                                            .clicked()
-                                                                        {
-                                                                            force_candidate = Some(
-                                                                                (*app).clone(),
-                                                                            );
-                                                                            ui.close();
-                                                                        }
-                                                                    },
+                                                                let more = action_button(
+                                                                    ui, tr!("更多", "More"), true, false,
                                                                 );
+                                                                action_menu(&more, |ui| {
+                                                                    if styled_button(
+                                                                        ui,
+                                                                        tr!("强制移除…", "Force removal…"),
+                                                                        true, ButtonRole::DangerMenu,
+                                                                    ).clicked() {
+                                                                        force_candidate = Some((*app).clone());
+                                                                        ui.close();
+                                                                    }
+                                                                });
                                                             }
                                                             #[cfg(windows)]
                                                             if can_measure_folder
@@ -1720,6 +1710,17 @@ fn table_header(
             let r =
                 egui::Rect::from_min_size(egui::pos2(x - 3., rect.top()), egui::vec2(w - 6., 30.));
             let response = ui.interact(r, ui.id().with(("sort-col", i)), Sense::click());
+            if response.hovered() || response.is_pointer_button_down_on() {
+                ui.painter().rect_filled(r, 5, if response.is_pointer_button_down_on() {
+                    BLUE_BG
+                } else {
+                    BG
+                });
+            }
+            if response.has_focus() {
+                ui.painter().rect_stroke(r.shrink(1.), 5, Stroke::new(1.5_f32, BLUE),
+                    egui::StrokeKind::Inside);
+            }
             draw_text(
                 ui,
                 ui.painter(),
@@ -1884,52 +1885,104 @@ fn workspace_gradient(ui: &egui::Ui) {
     );
 }
 
-fn action_button(ui: &mut egui::Ui, text: &str, enabled: bool, primary: bool) -> egui::Response {
-    if enabled && primary {
-        let galley = ui
-            .painter()
-            .layout_no_wrap(text.to_owned(), FontId::proportional(14.), WHITE);
-        let (rect, response) = ui.allocate_exact_size(
-            Vec2::new((galley.size().x + 28.).max(94.), 36.),
-            Sense::click(),
-        );
-        let start = if response.hovered() {
-            ACTION_LOW
-        } else {
-            ACTION_HIGH
-        };
-        let end = if response.hovered() {
-            Color32::from_rgb(51, 118, 218)
-        } else {
-            ACTION_LOW
-        };
-        paint_gradient(ui.painter(), rect, 9., start, end, Vec2::new(0.82, 0.18));
-        button_light::paint(ui, &response, rect);
-        if response.has_focus() {
-            ui.painter().rect_stroke(
-                rect.shrink(1.),
-                8,
-                Stroke::new(1_f32, WHITE),
-                egui::StrokeKind::Inside,
-            );
-        }
-        ui.painter()
-            .galley(rect.center() - galley.size() * 0.5, galley, WHITE);
-        response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, text));
-        return response;
+// All text actions share this geometry and state implementation. Compact
+// toolbar, filters and danger menu entries have distinct roles, not ad-hoc
+// widget styling. The visual emphasis never changes click eligibility.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ButtonRole {
+    Primary,
+    Secondary,
+    Compact,
+    Filter { selected: bool },
+    #[cfg(any(windows, test))]
+    DangerMenu,
+}
+
+fn button_size(role: ButtonRole, text_width: f32) -> Vec2 {
+    match role {
+        ButtonRole::Primary | ButtonRole::Secondary =>
+            Vec2::new((text_width + 28.).max(94.), 36.),
+        ButtonRole::Compact => Vec2::new(text_width + 20., 29.),
+        ButtonRole::Filter { .. } => Vec2::new(text_width + 20., 29.),
+        #[cfg(any(windows, test))]
+        ButtonRole::DangerMenu => Vec2::new((text_width + 20.).max(94.), 29.),
     }
-    let label = RichText::new(text)
-        .size(14.)
-        .strong()
-        .color(if enabled { INK } else { MUTED });
-    ui.add_enabled(
-        enabled,
-        egui::Button::new((egui::Atom::grow(), label, egui::Atom::grow()))
-            .fill(if enabled { WHITE } else { TABLE_HEAD })
-            .stroke(Stroke::new(1_f32, LINE))
-            .corner_radius(9)
-            .min_size(Vec2::new(94., 36.)),
-    )
+}
+
+fn styled_button(ui: &mut egui::Ui, text: &str, enabled: bool, role: ButtonRole) -> egui::Response {
+    let primary = role == ButtonRole::Primary;
+    let compact = !matches!(role, ButtonRole::Primary | ButtonRole::Secondary);
+    let selected = matches!(role, ButtonRole::Filter { selected: true });
+    #[cfg(any(windows, test))]
+    let danger = role == ButtonRole::DangerMenu;
+    #[cfg(not(any(windows, test)))]
+    let danger = false;
+    let font = FontId::proportional(if compact { 12. } else { 14. });
+    let label = ui.painter().layout_no_wrap(text.to_owned(), font.clone(), INK);
+    let size = button_size(role, label.size().x);
+    let (rect, response) = ui.add_enabled_ui(enabled, |ui| {
+        ui.allocate_exact_size(size, Sense::click())
+    }).inner;
+    let enabled = response.enabled();
+    let pressed = enabled && response.is_pointer_button_down_on();
+    let hovered = enabled && response.hovered();
+    let focused = enabled && response.has_focus();
+    let radius = if compact { 8 } else { 9 };
+    let p = ui.painter().with_clip_rect(rect);
+    let ink = if !enabled { MUTED } else if primary { WHITE } else if danger {
+        RED
+    } else if selected || hovered || pressed { BLUE } else if compact { MUTED } else { INK };
+    if primary && enabled {
+        let (start, end) = if pressed {
+            (ACTION_HIGH, BLUE)
+        } else if hovered {
+            // Slightly darker than the old hover end: white text >= 4.5:1.
+            (ACTION_LOW, Color32::from_rgb(50, 115, 214))
+        } else {
+            (ACTION_HIGH, ACTION_LOW)
+        };
+        paint_gradient(&p, rect, 9., start, end, Vec2::new(0.82, 0.18));
+        button_light::paint(ui, &response, rect);
+    } else {
+        let fill = if !enabled { TABLE_HEAD }
+        else if danger && (hovered || pressed) { Color32::from_rgb(253, 233, 237) }
+        else if pressed { BLUE_BG }
+        else if selected || hovered { BLUE_BG }
+        else { WHITE };
+        let border = if !enabled { LINE }
+        else if danger && (hovered || pressed) { RED }
+        else if pressed || hovered { BLUE }
+        else if selected { Color32::from_rgb(166, 199, 239) }
+        else { LINE };
+        p.rect_filled(rect, radius, fill);
+        p.rect_stroke(rect, radius, Stroke::new(if pressed { 1.5 } else { 1. }, border),
+            egui::StrokeKind::Inside);
+    }
+    if focused {
+        p.rect_stroke(rect.shrink(1.), radius - 1, Stroke::new(1.5_f32, if primary { WHITE } else { BLUE }),
+            egui::StrokeKind::Inside);
+    }
+    let galley = p.layout_no_wrap(text.to_owned(), font, ink);
+    p.galley(rect.center() - galley.size() * 0.5, galley, ink);
+    response.widget_info(|| if matches!(role, ButtonRole::Filter { .. }) {
+        egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, enabled, selected, text)
+    } else {
+        egui::WidgetInfo::labeled(egui::WidgetType::Button, enabled, text)
+    });
+    response
+}
+
+fn action_button(ui: &mut egui::Ui, text: &str, enabled: bool, primary: bool) -> egui::Response {
+    styled_button(ui, text, enabled, if primary { ButtonRole::Primary } else { ButtonRole::Secondary })
+}
+
+fn compact_action(ui: &mut egui::Ui, text: &str, enabled: bool) -> egui::Response {
+    styled_button(ui, text, enabled, ButtonRole::Compact)
+}
+
+#[cfg(any(windows, test))]
+fn action_menu(response: &egui::Response, render: impl FnOnce(&mut egui::Ui)) {
+    egui::Popup::menu(response).show(render);
 }
 
 pub(crate) fn panel_search(
@@ -1938,7 +1991,7 @@ pub(crate) fn panel_search(
     hint: &str,
     width: f32,
 ) -> egui::Response {
-    Frame::new()
+    let search = Frame::new()
         .fill(TABLE_HEAD)
         .stroke(Stroke::new(1_f32, LINE))
         .corner_radius(9)
@@ -1962,8 +2015,12 @@ pub(crate) fn panel_search(
                 )
             })
             .inner
-        })
-        .inner
+        });
+    if search.inner.has_focus() {
+        ui.painter().rect_stroke(search.response.rect, 9, Stroke::new(1.5_f32, BLUE),
+            egui::StrokeKind::Inside);
+    }
+    search.inner
 }
 
 fn detail_card(ui: &mut egui::Ui, content: impl FnOnce(&mut egui::Ui)) {
@@ -2548,6 +2605,175 @@ mod tests {
             "label {label} vs {}",
             rect.center().x
         );
+    }
+
+    // Exercise the actual shared egui widget, not mocked layout math.
+    #[test]
+    fn shared_button_roles_align_and_keep_disabled_inert() {
+        let ctx = egui::Context::default();
+        apply_style(&ctx);
+        let roles = [
+            ButtonRole::Primary,
+            ButtonRole::Secondary,
+            ButtonRole::Compact,
+            ButtonRole::Filter { selected: true },
+            ButtonRole::Filter { selected: false },
+            ButtonRole::DangerMenu,
+        ];
+        let labels = ["Uninstall", "Open folder", "Clear", "All 290", "Unavailable 175", "Force removal…"];
+        let mut rects = Vec::new();
+        let draw = |ctx: &egui::Context, rects: &mut Vec<egui::Rect>, hovered: &mut bool,
+                    clicked: &mut bool| {
+            rects.clear();
+            egui::CentralPanel::default().show(ctx, |ui| {
+                ui.horizontal(|ui| {
+                    for (i, role) in roles.iter().enumerate() {
+                        let response = styled_button(ui, labels[i], i != 4, *role);
+                        assert_eq!(response.enabled(), i != 4);
+                        if i == 4 {
+                            *clicked |= response.clicked();
+                        }
+                        if i == 1 {
+                            *hovered |= response.hovered();
+                        }
+                        rects.push(response.rect);
+                    }
+                });
+            });
+        };
+        let mut hovered = false;
+        let mut clicked = false;
+        let input = || egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(900., 500.))),
+            ..Default::default()
+        };
+        let out = ctx.run(input(), |ctx| draw(ctx, &mut rects, &mut hovered, &mut clicked));
+        assert_eq!(rects.len(), roles.len());
+        for (i, role) in roles.iter().enumerate() {
+            let rect = rects[i];
+            assert_eq!(rect.height(), button_size(*role, 0.).y);
+            if i > 0 {
+                assert!(rects[i - 1].right() < rect.left(), "action buttons overlap");
+            }
+            let text = out.shapes.iter().find_map(|entry| {
+                let egui::Shape::Text(text) = &entry.shape else { return None };
+                (text.galley.job.text == labels[i]).then_some(text)
+            }).expect("rendered shared action label");
+            let center = text.pos + text.galley.rect.size() * 0.5;
+            assert!((center.x - rect.center().x).abs() <= 2.0);
+            assert!((center.y - rect.center().y).abs() <= 2.0);
+        }
+        let secondary = rects[1].center();
+        let disabled = rects[4].center();
+        let mut move_input = input();
+        move_input.events = vec![egui::Event::PointerMoved(secondary)];
+        let _ = ctx.run(move_input, |ctx| draw(ctx, &mut rects, &mut hovered, &mut clicked));
+        assert!(hovered);
+        for pressed in [true, false] {
+            let mut click = input();
+            click.events = vec![
+                egui::Event::PointerMoved(disabled),
+                egui::Event::PointerButton {
+                    pos: disabled, button: egui::PointerButton::Primary,
+                    pressed, modifiers: egui::Modifiers::NONE,
+                },
+            ];
+            let _ = ctx.run(click, |ctx| draw(ctx, &mut rects, &mut hovered, &mut clicked));
+        }
+        assert!(!clicked, "disabled action dispatched");
+    }
+
+    #[test]
+    fn shared_button_keyboard_dispatch_once() {
+        let ctx = egui::Context::default();
+        apply_style(&ctx);
+        let mut rect = egui::Rect::NOTHING;
+        let mut reference = None;
+        let mut clicks = 0;
+        let mut draw = |input: egui::RawInput, focus: bool| {
+            ctx.run(input, |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    let response = styled_button(ui, "Apply", true, ButtonRole::Primary);
+                    rect = response.rect;
+                    if focus {
+                        response.request_focus();
+                    }
+                    if let Some(id) = reference {
+                        assert_eq!(response.id, id, "unstable action widget identity");
+                    } else {
+                        reference = Some(response.id);
+                    }
+                    clicks += usize::from(response.clicked());
+                });
+            })
+        };
+        let _ = draw(egui::RawInput::default(), true);
+        // Focus is acquired by a real egui response, then issue actual key
+        // events; this does not launch any business action.
+        let mut key = egui::RawInput::default();
+        key.events.push(egui::Event::Key {
+            key: egui::Key::Enter, physical_key: Some(egui::Key::Enter),
+            pressed: true, repeat: false, modifiers: egui::Modifiers::NONE,
+        });
+        let _ = draw(key, false);
+        drop(draw);
+        assert_eq!(clicks, 1);
+        // Verify the control had a sensible hitbox without touching OS apps.
+        assert!(rect.is_positive());
+    }
+
+    #[test]
+    fn shared_more_menu_opens_and_selects_preview_once() {
+        use egui::{Event, Modifiers, PointerButton};
+        let ctx = egui::Context::default();
+        apply_style(&ctx);
+        let mut more = egui::Rect::NOTHING;
+        let mut entry = None;
+        let mut requested = 0;
+        let raw = || egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(900., 500.))),
+            ..Default::default()
+        };
+        let render = |input: egui::RawInput, more: &mut egui::Rect,
+                      entry: &mut Option<egui::Rect>, requested: &mut usize| {
+            ctx.run(input, |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    let button = action_button(ui, "More", true, false);
+                    *more = button.rect;
+                    *entry = None;
+                    action_menu(&button, |ui| {
+                        let preview = styled_button(ui, "Force removal…", true, ButtonRole::DangerMenu);
+                        *entry = Some(preview.rect);
+                        if preview.clicked() {
+                            *requested += 1; // preview only; never run a destructive operation
+                            ui.close();
+                        }
+                    });
+                });
+            })
+        };
+        let _ = render(raw(), &mut more, &mut entry, &mut requested);
+        let click = |pos, pressed| {
+            let mut input = raw();
+            input.events = vec![
+                Event::PointerMoved(pos),
+                Event::PointerButton { pos, button: PointerButton::Primary, pressed,
+                    modifiers: Modifiers::NONE },
+            ];
+            input
+        };
+        let pos = more.center();
+        for press in [true, false] {
+            let _ = render(click(pos, press), &mut more, &mut entry, &mut requested);
+        }
+        let _ = render(raw(), &mut more, &mut entry, &mut requested);
+        let pos = entry.expect("opened real egui menu").center();
+        for press in [true, false] {
+            let _ = render(click(pos, press), &mut more, &mut entry, &mut requested);
+        }
+        assert_eq!(requested, 1);
+        let _ = render(raw(), &mut more, &mut entry, &mut requested);
+        assert!(entry.is_none());
     }
 
     #[cfg(not(windows))]

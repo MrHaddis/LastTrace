@@ -32,6 +32,7 @@ fn caption(ui: &mut Ui, control: Control, maximized: bool, enabled: bool) -> boo
     let p = ui.painter();
     let close = matches!(control, Control::Close);
     let hover = enabled && response.hovered();
+    let pressed = enabled && response.is_pointer_button_down_on();
     let label = match control {
         Control::Minimize => tr!("最小化窗口", "Minimize window"),
         Control::Maximize if maximized => tr!("还原窗口", "Restore window"),
@@ -39,16 +40,22 @@ fn caption(ui: &mut Ui, control: Control, maximized: bool, enabled: bool) -> boo
         Control::Close => tr!("关闭窗口", "Close window"),
         Control::Refresh => tr!("刷新（F5）", "Refresh (F5)"),
     };
-    if hover {
+    if hover || pressed {
         p.rect_filled(
             rect,
             7,
             if close {
                 Color32::from_rgb(253, 233, 237)
+            } else if pressed {
+                Color32::from_rgb(198, 221, 249)
             } else {
                 crate::BLUE_BG
             },
         );
+        if pressed {
+            p.rect_stroke(rect, 7, Stroke::new(1.2_f32, if close { crate::RED } else { crate::BLUE }),
+                StrokeKind::Inside);
+        }
     }
     let ink = if hover && close {
         crate::RED
